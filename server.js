@@ -1,20 +1,19 @@
 require('dotenv').config();
-
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const multer = require('multer');
-const path = require('path');
-const app = express();
+const cloudinary = require('cloudinary').v2;
 
-const storage = multer.diskStorage({
-    destination: 'uploads/',
-    filename: (req, file, cb) => {
-        cb(null, Date.now() + path.extname(file.originalname));
-    }
+cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
 });
+
+const app = express();
+const storage = multer.memoryStorage();
 const upload = multer({ storage });
-app.use('/uploads', express.static('uploads'));
 
 app.use(cors());
 app.use(express.json());
@@ -40,8 +39,23 @@ app.get('/api/students', async (req, res) => {
     }
 });
 
-app.post('/api/upload', upload.single('photo'), (req, res) => {
-    res.json({ photoUrl: '/uploads/' + req.file.filename });
+// Photo Upload - Cloudinary
+app.post('/api/upload', upload.single('photo'), async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ error: "No photo uploaded" });
+        }
+        const result = await new Promise((resolve, reject) => {
+            const stream = cloudinary.uploader.upload_stream(
+                { folder: 'akkhor' },
+                (err, result) => err ? reject(err) : resolve(result)
+            );
+            stream.end(req.file.buffer);
+        });
+        res.json({ photoUrl: result.secure_url });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 // نوی Student اضافه کول
@@ -57,7 +71,7 @@ app.post('/api/students', async (req, res) => {
     }
 });
 
-// Delet Student
+// Delete Student
 app.delete('/api/students/:id', async (req, res) => {
     try {
         await Student.findByIdAndDelete(req.params.id);
